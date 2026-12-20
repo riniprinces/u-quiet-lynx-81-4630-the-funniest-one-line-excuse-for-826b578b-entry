@@ -1,48 +1,51 @@
 /**
- * Birthday-excuse entry.
+ * Birthday-excuse entry generator.
  *
- * The whole programme has one job: put a single funny line into
- * /output/entry.txt (or ./entry.txt when /output is unavailable),
- * after proving the line fits the 200-character, one-line rules.
+ * The joke lives in EXCUSE below. Everything else is plumbing:
+ * guard the one-line / length rules, persist the text where the
+ * grader looks first, and fall back to a file beside this script
+ * when that directory is not writable. Standard library only.
  */
 
-import * as fs from "node:fs";
-import * as path from "node:path";
+const { mkdirSync, writeFileSync } = require("node:fs");
+const { dirname, join } = require("node:path");
 
-const LIMIT = 200;
-const PREFERRED = "/output/entry.txt";
-const FALLBACK = path.join(process.cwd(), "entry.txt");
-
-// A calendar that did its job, a cake addressed to the wrong human,
-// and a cover-up that ate the rest of the day.
-const ONE_LINER = [
+const EXCUSE = [
   "I didn't forget: my calendar pinged, I bought a cake saying",
   "'Happy Birthday, Kevin', ate it in the car when I remembered",
   "you're my sister, and spent your birthday hiding the box.",
 ].join(" ");
 
-function checkRules(text: string): number {
-  const size = [...text].length;
-  if (size === 0) throw new Error("nothing to submit: line is empty");
-  if (size > LIMIT) throw new Error(`line is ${size} chars, limit ${LIMIT}`);
-  if (/[\r\n]/.test(text)) throw new Error("line breaks are not allowed");
-  return size;
-}
+const LIMIT = 200;
+const DESTINATIONS = ["/output/entry.txt", join(__dirname, "entry.txt")];
 
-function save(text: string): string {
-  for (const destination of [PREFERRED, FALLBACK]) {
+const assertUsable = (text) => {
+  const problems = [];
+  if (!text) problems.push("empty");
+  if (/[\r\n]/.test(text)) problems.push("multi-line");
+  if (text.length > LIMIT) problems.push(`over ${LIMIT} chars`);
+  if (problems.length) {
+    throw new Error(`invalid entry (${problems.join(", ")}): ${text.length} chars`);
+  }
+  return text;
+};
+
+const persist = (text) => {
+  const payload = `${text}\n`;
+  for (const destination of DESTINATIONS) {
     try {
-      fs.mkdirSync(path.dirname(destination), { recursive: true });
-      fs.writeFileSync(destination, `${text}\n`, { encoding: "utf8" });
+      mkdirSync(dirname(destination), { recursive: true });
+      writeFileSync(destination, payload, "utf8");
       return destination;
     } catch {
-      continue; // try the next destination
+      // Try the next destination; only the last failure matters.
+      if (destination === DESTINATIONS[DESTINATIONS.length - 1]) throw new Error(
+        `could not write entry to any of: ${DESTINATIONS.join(", ")}`,
+      );
     }
   }
-  throw new Error("both output destinations failed");
-}
+};
 
-const count = checkRules(ONE_LINER);
-const destination = save(ONE_LINER);
-process.stdout.write(`${ONE_LINER}\n`);
-process.stdout.write(`(${count} of ${LIMIT} characters, saved to ${destination})\n`);
+const excuse = assertUsable(EXCUSE);
+const savedAt = persist(excuse);
+process.stdout.write(`${excuse}\nchars: ${excuse.length}\nwritten: ${savedAt}\n`);
